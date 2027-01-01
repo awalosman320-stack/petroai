@@ -1,0 +1,27 @@
+# Hooks use the project's own tools (same versions as CI): run `pre-commit install` once.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=2000]
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff lint
+        entry: ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format
+        language: system
+        types: [python]
+      - id: petroai-secret-check
+        name: Block API keys and secrets
+        entry: python scripts/check_secrets.py
+        language: system
+        pass_filenames: true

@@ -1,0 +1,19 @@
+[theme]
+base = "light"
+primaryColor = "#0B6E99"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F6F9"
+textColor = "#1B2631"
+font = "sans serif"
+
+[server]
+headless = true
+# Only this computer can open the app (protects your Claude API credit).
+address = "localhost"
+maxUploadSize = 200
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"

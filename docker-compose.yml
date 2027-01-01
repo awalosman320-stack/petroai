@@ -1,0 +1,13 @@
+# Start:  docker compose up --build      Stop: Ctrl+C, then docker compose down
+services:
+  petroai:
+    build: .
+    image: petroai:1.0.0
+    env_file: .env                 # ANTHROPIC_API_KEY stays on your machine, not in the image
+    ports:
+      - "127.0.0.1:8501:8501"      # only this computer can open http://localhost:8501
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./logs:/app/logs
+    restart: unless-stopped
