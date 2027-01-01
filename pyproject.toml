@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "petroai"
-version = "1.0.0"
+version = "1.0.1"
 description = "PETROAI - Petroleum Engineering AI Assistant"
 readme = "README.md"
 requires-python = ">=3.11"

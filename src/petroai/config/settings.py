@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     claude_model: str = Field(default="claude-sonnet-5-5", alias="PETROAI_CLAUDE_MODEL")
     claude_max_tokens: int = Field(default=4096, alias="PETROAI_CLAUDE_MAX_TOKENS", gt=0)
 
+    # --- Access (needed when the app is online) ----------------------------
+    # When set, everyone must enter this password before using the app.
+    app_password: SecretStr | None = Field(default=None, alias="PETROAI_APP_PASSWORD")
+
     # --- Paths --------------------------------------------------------------
     data_dir: Path = Field(default=PROJECT_ROOT / "data", alias="PETROAI_DATA_DIR")
     models_dir: Path = Field(default=PROJECT_ROOT / "models", alias="PETROAI_MODELS_DIR")
@@ -47,6 +51,11 @@ class Settings(BaseSettings):
     def has_api_key(self) -> bool:
         """True when a non-empty API key is configured."""
         return bool(self.anthropic_api_key and self.anthropic_api_key.get_secret_value().strip())
+
+    @property
+    def has_app_password(self) -> bool:
+        """True when a non-empty access password is configured."""
+        return bool(self.app_password and self.app_password.get_secret_value().strip())
 
     @property
     def raw_data_dir(self) -> Path:

@@ -1,6 +1,6 @@
 # PETROAI user guide
 
-Start the app with `streamlit run app\Home.py` and open http://localhost:8501. Choose
+Start the app with `run_petroai.bat` (Windows) or `./run_petroai.sh` and open http://localhost:8501. Choose
 **Field** or **SI** units in the sidebar.
 
 ## 1. Data Upload

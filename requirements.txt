@@ -1,0 +1,3 @@
+# Used by Streamlit Community Cloud. Installs PETROAI and its dependencies
+# from pyproject.toml. On your own computer use: pip install -e ".[dev]"
+-e .

@@ -8,8 +8,9 @@ font = "sans serif"
 
 [server]
 headless = true
-# Only this computer can open the app (protects your Claude API credit).
-address = "localhost"
+# No fixed address here, so the same file works on Streamlit Community Cloud.
+# On your own computer, start the app with run_petroai.bat (or run_petroai.sh),
+# which limits it to this computer only.
 maxUploadSize = 200
 
 [browser]

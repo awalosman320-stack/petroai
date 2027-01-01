@@ -34,10 +34,13 @@ pip install -e ".[dev]"
 copy .env.example .env
 notepad .env                      &REM add ANTHROPIC_API_KEY=sk-ant-...
 python scripts\check_env.py
-streamlit run app\Home.py         &REM open http://localhost:8501
+run_petroai.bat                   &REM open http://localhost:8501
 ```
 
-macOS/Linux: `source .venv/bin/activate` and `cp .env.example .env`.
+`run_petroai.bat` starts the app for this computer only. Online hosting on Streamlit
+Community Cloud is described in [docs/deploy_streamlit_cloud.md](docs/deploy_streamlit_cloud.md).
+
+macOS/Linux: `source .venv/bin/activate`, `cp .env.example .env` and `./run_petroai.sh`.
 
 ## Docker (optional)
 

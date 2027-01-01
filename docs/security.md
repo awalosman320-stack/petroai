@@ -16,10 +16,17 @@
 
 ## Network exposure
 
-- Streamlit is bound to `localhost` (`.streamlit/config.toml`). Docker publishes the port on
-  `127.0.0.1` only. Nobody else on the network can reach the app or spend API credit.
-- Before hosting PETROAI on a public server, add authentication, per-user usage limits and
-  HTTPS. These are not part of v1.0.
+- On your own computer, start the app with `run_petroai.bat` / `run_petroai.sh`, which bind
+  Streamlit to `localhost`. Docker publishes the port on `127.0.0.1` only. Nobody else on the
+  network can reach the app or spend API credit.
+- Online (Streamlit Community Cloud, see `docs/deploy_streamlit_cloud.md`): the API key goes in
+  the app's Secrets box, never in the repository. Set `PETROAI_APP_PASSWORD` so only people
+  with the password can use the app; wrong passwords are compared in constant time and five
+  wrong tries lock the form for 60 seconds. Also set a monthly spend limit in the Anthropic
+  Console.
+- Everyone who unlocks the online app shares the same storage: uploaded files, datasets and
+  saved models are visible to all its users, and are lost when Community Cloud restarts the
+  app. It is a single-team tool, not a multi-user service with separate accounts.
 
 ## Uploaded data
 
@@ -28,8 +35,8 @@
   cleaning creates new versions. The Data Upload page can verify an original is unchanged.
 - PDF text is treated as data: Claude is instructed to ignore instructions embedded in
   documents (prompt-injection guard).
-- Data stays on this computer, except the text sent to the Claude API when you use an AI
-  feature. Do not upload data you are not allowed to share with a third-party AI provider.
+- On your own computer, data stays on that computer, except the text sent to the Claude API
+  when you use an AI feature. Online, uploads are also stored on Streamlit's servers. Do not upload data you are not allowed to share with a third-party AI provider.
 
 ## AI output controls
 

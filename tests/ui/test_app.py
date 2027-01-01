@@ -227,3 +227,26 @@ def test_reports_page_builds_downloadable_report() -> None:
     assert not at.exception
     assert any(d.label.startswith("Download") for d in at.get("download_button"))
     assert any(c.label.startswith("Porosity") for c in at.checkbox)
+
+
+def test_password_screen_blocks_until_right_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    from petroai.config.settings import get_settings
+
+    monkeypatch.setenv("PETROAI_APP_PASSWORD", "Reservoir-2027!")
+    get_settings.cache_clear()
+    try:
+        at = AppTest.from_file(str(APP_DIR / "Home.py"), default_timeout=TIMEOUT).run()
+        assert not at.exception
+        assert not at.title, "Dashboard must not show before the password"
+        at.text_input[0].input("wrong")
+        at.button[0].click().run()
+        assert at.error[0].value == "Wrong password."
+        assert not at.title
+        at.text_input[0].input("Reservoir-2027!")
+        at.button[0].click().run()
+        assert not at.exception
+        assert at.title[0].value == "PETROAI"
+        assert any(b.label == "Lock app" for b in at.sidebar.button)
+    finally:
+        monkeypatch.delenv("PETROAI_APP_PASSWORD")
+        get_settings.cache_clear()

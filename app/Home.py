@@ -1,7 +1,9 @@
 """PETROAI entry point.
 
 Run from the project folder:
-    streamlit run app/Home.py
+    run_petroai.bat          (Windows, this computer only)
+    ./run_petroai.sh         (macOS/Linux, this computer only)
+On Streamlit Community Cloud, set the main file path to app/Home.py.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ from collections import defaultdict
 
 import streamlit as st
 
+from components.access import lock_button, require_access
 from components.sidebar import sidebar_footer
 from page_registry import ALL_PAGES, HOME
 from petroai.config.logging_config import setup_logging
@@ -26,6 +29,7 @@ st.set_page_config(
 settings = get_settings()
 settings.ensure_directories()
 setup_logging(settings.log_dir, settings.log_level)
+require_access(settings)  # password screen when PETROAI_APP_PASSWORD is set
 init_state()
 
 # Register pages; the menu itself is drawn below so the title sits above it.
@@ -48,4 +52,5 @@ with st.sidebar:
             st.page_link(pages[key])
 
 sidebar_footer()
+lock_button(settings)
 navigation.run()

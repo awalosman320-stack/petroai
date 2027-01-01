@@ -55,9 +55,20 @@ def test_document_prompts_resist_injection() -> None:
         assert "data, not instructions" in load_prompt(name)
 
 
-def test_streamlit_bound_to_localhost_and_upload_limited() -> None:
+def test_local_start_scripts_bind_to_localhost_and_upload_limited() -> None:
     config = (ROOT / ".streamlit" / "config.toml").read_text()
-    assert 'address = "localhost"' in config and "maxUploadSize = 200" in config
+    assert "maxUploadSize = 200" in config
+    # No fixed address in config.toml, so Community Cloud can serve the app ...
+    assert not any(line.strip().startswith("address") for line in config.splitlines())
+    # ... while the local start scripts keep the app on this computer only.
+    for script in ("run_petroai.bat", "run_petroai.sh"):
+        assert "--server.address localhost" in (ROOT / script).read_text()
+
+
+def test_cloud_requirements_install_project_and_secrets_stay_out_of_git() -> None:
+    assert "-e ." in (ROOT / "requirements.txt").read_text().splitlines()
+    gitignore = (ROOT / ".gitignore").read_text().splitlines()
+    assert ".streamlit/secrets.toml" in gitignore and ".env" in gitignore
 
 
 def test_unexpected_exception_logs_do_not_leak_key(tmp_path: Path) -> None:
