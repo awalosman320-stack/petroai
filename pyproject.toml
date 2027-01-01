@@ -7,7 +7,7 @@ name = "petroai"
 version = "1.0.1"
 description = "PETROAI - Petroleum Engineering AI Assistant"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<4"
 dependencies = [
     "streamlit>=1.45",
     "anthropic>=0.40",
@@ -63,7 +63,7 @@ src = ["src", "app", "tests"]
 select = ["E", "F", "W", "I", "B", "UP", "N"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.11,<4"
 strict = true
 mypy_path = "src"
 packages = ["petroai"]
