@@ -11,6 +11,7 @@ import pandas as pd
 
 from petroai.data.column_mapper import ColumnMatch
 from petroai.data.schema import BY_CANONICAL
+from petroai.units.conversions import conversion_factor
 
 Severity = Literal["error", "warning", "info"]
 
@@ -51,6 +52,9 @@ class QualityReport:
         return {
             s: sum(1 for i in self.issues if i.severity == s) for s in ("error", "warning", "info")
         }
+
+
+NULL_CODES = (-999.25, -999.0, -9999.0, -99999.0)  # LAS / WITSML null values
 
 
 def _numeric(df: pd.DataFrame) -> pd.DataFrame:
@@ -151,14 +155,16 @@ def build_report(df: pd.DataFrame, matches: list[ColumnMatch]) -> QualityReport:
         if not (m and m.canonical):
             continue
         spec = BY_CANONICAL[m.canonical]
-        if m.unit != spec.default_unit:
-            continue
         x = num[c].drop(index=startup, errors="ignore")
+        x = x[~x.isin(NULL_CODES)]  # reported separately as null placeholders
+        factor = 1.0
+        if m.unit and spec.default_unit and m.unit != spec.default_unit:
+            factor = conversion_factor(m.unit, spec.default_unit) or 0.0
         bad = 0
-        if spec.valid_min is not None:
+        if spec.valid_min is not None:  # zero is zero in every unit used here
             bad += int((x < spec.valid_min).sum())
-        if spec.valid_max is not None:
-            bad += int((x > spec.valid_max).sum())
+        if spec.valid_max is not None and factor:
+            bad += int((x * factor > spec.valid_max).sum())
         if bad:
             range_violations[str(c)] = bad
 
@@ -170,7 +176,26 @@ def build_report(df: pd.DataFrame, matches: list[ColumnMatch]) -> QualityReport:
         depth = num[depth_col].drop(index=startup + duplicates, errors="ignore")
         monotonic = bool(depth.is_monotonic_increasing)
 
+    nulls = {
+        str(c): int(num[c].isin(NULL_CODES).sum())
+        for c in num.columns
+        if num[c].isin(NULL_CODES).any()
+    }
+
     # --- Issues -----------------------------------------------------------------
+    if nulls:
+        issues.append(
+            Issue(
+                "warning",
+                "null_codes",
+                f"{len(nulls)} columns contain LAS/WITSML null placeholders (-999.25 and "
+                "similar), which are not measurements: "
+                + ", ".join(f"{c} ({n})" for c, n in list(nulls.items())[:8])
+                + (" ..." if len(nulls) > 8 else "")
+                + ". Analyses treat them as missing; the file is not changed",
+                tuple(nulls),
+            )
+        )
     for c, n in missing.items():
         sev: Severity = "error" if n / len(df) > 0.2 else "warning"
         issues.append(Issue(sev, "missing", f"{c}: {n} missing values ({n / len(df):.1%})", (c,)))

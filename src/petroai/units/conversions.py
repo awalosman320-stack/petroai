@@ -9,6 +9,7 @@ Note: in pint, ``bbl`` is a 31.5-gallon barrel (0.119 m3). The oilfield barrel i
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -30,7 +31,43 @@ def ureg() -> pint.UnitRegistry:
     reg.define("thousand_m3 = 1000 * meter ** 3")
     reg.define("klbf = 1000 * lbf")
     reg.define("tonne_force = 1000 * kilogram_force")
+    reg.define("kkgf = 1000 * kilogram_force")  # WITSML mnemonic unit (Volve hook load, WOB)
     return reg
+
+
+_UNIT_WORDS = {
+    "m3": "meter**3",
+    "cm3": "centimeter**3",
+    "ft3": "foot**3",
+    "dega": "degree",
+    "l/min": "liter/minute",
+    "lpm": "liter/minute",
+    "gpm": "gallon/minute",
+    "m/h": "meter/hour",
+    "ft/hr": "foot/hour",
+    "ft/h": "foot/hour",
+    "bbl": "oil_barrel",  # pint's own "bbl" is 31.5 gal; oilfield barrels are 42 gal
+}
+
+
+def normalise_unit(unit: str) -> str:
+    """Rewrite common log-header unit spellings into pint syntax (e.g. kN.m -> kN*m)."""
+    u = unit.strip()
+    low = u.lower()
+    if low in _UNIT_WORDS:
+        return _UNIT_WORDS[low]
+    u = re.sub(r"(?<=[A-Za-z])\.(?=[A-Za-z])", "*", u)  # kN.m -> kN*m
+    u = re.sub(r"(?<=[A-Za-z])([23])\b", r"**\1", u)  # m3 -> m**3
+    return u
+
+
+def conversion_factor(from_unit: str, to_unit: str) -> float | None:
+    """Multiplicative factor between two units, or None if pint cannot convert them."""
+    try:
+        q = ureg().Quantity(1.0, normalise_unit(from_unit)).to(normalise_unit(to_unit))
+    except Exception:  # noqa: BLE001 - any parse/dimension error means "not convertible"
+        return None
+    return float(q.magnitude)
 
 
 def convert(value: float, from_unit: str, to_unit: str) -> float:
@@ -45,7 +82,7 @@ def density_to_ppg(value: float, unit: str) -> float:
         return value
     if unit in ("lb/ft3", "pcf", "lb/ft^3"):
         return value * PPG_PER_LB_FT3
-    if unit in ("sg", "g/cc", "g/cm3"):
+    if unit in ("sg", "g/cc", "g/cm3", "g/ml", "kg/l"):
         return value * PPG_PER_SG
     raise ValueError(f"Unsupported density unit: {unit}")
 

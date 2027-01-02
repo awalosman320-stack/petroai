@@ -12,12 +12,14 @@ import numpy as np
 import pandas as pd
 
 from petroai.data.column_mapper import ColumnMatch
+from petroai.data.quality import NULL_CODES
+from petroai.data.schema import BY_CANONICAL
 from petroai.engineering.drilling.equations import (
     d_exponent_series,
     hydrostatic_series,
     mse_series,
 )
-from petroai.units.conversions import density_to_ppg
+from petroai.units.conversions import conversion_factor, density_to_ppg
 
 # Canonical columns used by this module, in display order.
 DRILLING_COLUMNS = (
@@ -31,8 +33,10 @@ DRILLING_COLUMNS = (
     "hook_load",
     "bit_size",
     "mud_density",
+    "mud_density_out",
     "flow_in",
     "flow_out",
+    "flow_out_pct",
     "spp",
     "pit_gain",
     "pit_volume",
@@ -50,6 +54,8 @@ class Thresholds:
     flow_excess_pct: float = 5.0  # (flow out - flow in) / flow in, percentage points
     pit_gain_bbl: float = 1.0  # rise above baseline, in the pit-gain column's unit
     spp_drop_pct: float = 5.0  # standpipe pressure below baseline by this percentage
+    paddle_rise_pts: float = 5.0  # flow-out paddle above baseline, percentage points
+    pump_change_pct: float = 5.0  # flow-in change that explains a paddle rise
 
 
 @dataclass(frozen=True)
@@ -106,21 +112,61 @@ class DrillingAnalysis:
 def prepare(
     frame: pd.DataFrame, matches: list[ColumnMatch]
 ) -> tuple[pd.DataFrame, dict[str, str], dict[str, str], list[str]]:
-    """Select recognised drilling columns under canonical names; convert density to ppg."""
+    """Select recognised drilling columns under canonical names, in field units.
+
+    Works on a copy: null placeholders (-999.25 ...) and physically impossible values
+    become missing in the analysis copy only, and every conversion is written to notes.
+    The uploaded data is never changed.
+    """
     data = pd.DataFrame(index=frame.index)
     units: dict[str, str] = {}
     sources: dict[str, str] = {}
     notes: list[str] = []
     for m in matches:
-        if m.canonical in DRILLING_COLUMNS and m.original in frame:
-            data[m.canonical] = pd.to_numeric(frame[m.original], errors="coerce")
-            units[m.canonical] = m.unit or "unknown"
-            sources[m.canonical] = m.unit_source
-    if "mud_density" in data and units["mud_density"] not in ("unknown", "ppg"):
-        original = units["mud_density"]
-        data["mud_density"] = data["mud_density"].map(lambda v: density_to_ppg(v, original))
-        units["mud_density"] = "ppg"
-        notes.append(f"Mud density converted from {original} to ppg (x 1/7.4805 for lb/ft3).")
+        if not (m.canonical in DRILLING_COLUMNS and m.original in frame):
+            continue
+        x = pd.to_numeric(frame[m.original], errors="coerce")
+        unit = m.unit or "unknown"
+        spec = BY_CANONICAL[m.canonical]
+        n_null = int(x.isin(NULL_CODES).sum())
+        if n_null:
+            x = x.mask(x.isin(NULL_CODES))
+            notes.append(
+                f"{m.original}: {n_null} null placeholder values (e.g. -999.25) treated as missing."
+            )
+        if (
+            "density" not in m.canonical
+            and unit not in ("unknown", spec.default_unit)
+            and spec.default_unit
+        ):
+            factor = conversion_factor(unit, spec.default_unit)
+            if factor is not None:
+                x = x * factor
+                notes.append(
+                    f"{m.original}: converted from {unit} to {spec.default_unit} "
+                    f"(x {factor:.6g}) for the engineering equations."
+                )
+                unit = spec.default_unit
+        bad = pd.Series(False, index=x.index)
+        if spec.valid_min is not None:  # zero is zero in every unit used here
+            bad |= x < spec.valid_min
+        if spec.valid_max is not None and unit == spec.default_unit:
+            bad |= x > spec.valid_max
+        if int(bad.sum()):
+            x = x.mask(bad)
+            notes.append(
+                f"{m.original}: {int(bad.sum())} physically impossible values "
+                "(outside the plausible range) treated as missing."
+            )
+        data[m.canonical] = x
+        units[m.canonical] = unit
+        sources[m.canonical] = m.unit_source
+    for col in ("mud_density", "mud_density_out"):
+        if col in data and units[col] not in ("unknown", "ppg"):
+            original = units[col]
+            data[col] = data[col].map(lambda v, o=original: density_to_ppg(v, o))
+            units[col] = "ppg"
+            notes.append(f"{col.replace('_', ' ').capitalize()} converted from {original} to ppg.")
     return data, units, sources, notes
 
 
@@ -135,7 +181,8 @@ def capabilities(data: pd.DataFrame) -> list[Capability]:
     return [
         cap("Drilling break (ROP)", ("rop",)),
         cap("Flow-out excess", ("flow_in", "flow_out")),
-        cap("Pit gain", ("pit_gain",)),
+        cap("Flow-out paddle rise", ("flow_out_pct",)),
+        cap("Pit gain", ("pit_gain", "pit_volume"), any_of=True),
         cap("Standpipe pressure drop", ("spp",)),
         cap("Underbalance check", ("formation_pressure", "bottomhole_pressure")),
         cap("Hydrostatic pressure", ("mud_density", "bit_tvd")),
@@ -292,9 +339,34 @@ def detect_indicators(
                     "indicator; also check for sensor drift or pump changes.",
                 )
             )
-    if "Pit gain" in ok:
+    if "Flow-out paddle rise" in ok and "Flow-out excess" not in ok:
+        pumps = data["flow_in"] if "flow_in" in data else None
         for s, e, p in detect_excursions(
-            data["pit_gain"], "rise_abs", t.pit_gain_bbl, t.baseline_rows, t.min_rows
+            data["flow_out_pct"], "rise_abs", t.paddle_rise_pts, t.baseline_rows, t.min_rows
+        ):
+            if pumps is not None:
+                before = pumps.iloc[max(0, s - t.baseline_rows) : s].median()
+                during = pumps.iloc[s : e + 1].median()
+                if before and abs(during - before) / abs(before) * 100 >= t.pump_change_pct:
+                    continue  # the pumps changed; a paddle rise is expected
+            events.append(
+                make(
+                    "flow_excess",
+                    "Flow-out (paddle) rise with steady pumps",
+                    s,
+                    e,
+                    p,
+                    f"up to {p:.1f} percentage points above baseline",
+                    "Return flow rising while flow in is steady is a primary kick "
+                    "indicator; also check for paddle fouling or sensor drift.",
+                )
+            )
+    if "Pit gain" in ok:
+        pit_col = (
+            "pit_gain" if "pit_gain" in data and data["pit_gain"].notna().any() else "pit_volume"
+        )
+        for s, e, p in detect_excursions(
+            data[pit_col], "rise_abs", t.pit_gain_bbl, t.baseline_rows, t.min_rows
         ):
             events.append(
                 make(
@@ -417,7 +489,15 @@ def analyse(
     data, units, sources, notes = prepare(frame, matches)
     caps = capabilities(data)
     data = add_derived(data, caps)
-    events = detect_indicators(data, caps, t)
+    measured = [c for c in data.columns if c not in ("measured_depth", "bit_depth", "bit_tvd")]
+    active = data[measured].notna().any(axis=1) if measured else data.notna().any(axis=1)
+    if not active.all():
+        notes.append(
+            f"{int((~active).sum())} rows have no drilling measurements (for example "
+            "rows written only by downhole LWD tools); indicators use the "
+            f"{int(active.sum())} rows that do."
+        )
+    events = detect_indicators(data.loc[active], caps, t)
     if "flow_excess_pct" in data:
         units["flow_excess_pct"] = "% of flow in"
     for col, unit in (

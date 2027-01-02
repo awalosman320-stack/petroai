@@ -107,10 +107,24 @@ def match_column(name: str, values: pd.Series | None = None) -> ColumnMatch:
 def map_columns(df: pd.DataFrame) -> list[ColumnMatch]:
     """Match every column. A canonical name is assigned to at most one column."""
     matches = [match_column(str(c), df[c]) for c in df.columns]
+    # Exact alias matches claim their canonical name first, so a fuzzy look-alike earlier
+    # in the file (e.g. ROP5) cannot take the slot of the real column (ROP).
+    exact = {m.canonical for m in matches if m.canonical and m.match == "exact"}
     seen: set[str] = set()
     result: list[ColumnMatch] = []
     for m in matches:
-        if m.canonical and m.canonical in seen:
+        if m.canonical and m.match == "fuzzy" and m.canonical in exact:
+            m = ColumnMatch(
+                m.original,
+                None,
+                None,
+                None,
+                "none",
+                m.unit,
+                m.unit_source,
+                f"Looks similar to '{m.label}', but another column matches it exactly",
+            )
+        elif m.canonical and m.canonical in seen:
             m = ColumnMatch(
                 m.original,
                 None,
